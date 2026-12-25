@@ -1,0 +1,1646 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>Gıdak Tavuk 3D</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='50' font-size='48'>🐔</text></svg>" />
+<style>
+  :root {
+    --glass: rgba(255, 252, 245, 0.84);
+    --glass-dark: rgba(36, 24, 18, 0.72);
+    --border: rgba(120, 78, 38, 0.28);
+    --amber: #d97706;
+    --amber-light: #fef3c7;
+    --ink: #3b2416;
+    --muted: #6f4e37;
+    --green: #15803d;
+    --red: #b91c1c;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #1d2d1d; color: var(--ink); touch-action: manipulation;
+  }
+  #scene-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .hud-top {
+    position: fixed; top: 0; left: 0; right: 0;
+    padding: max(12px, env(safe-area-inset-top)) 12px 8px;
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none; z-index: 10;
+  }
+  .hud-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .pill-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; pointer-events: auto; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1.5px solid var(--border); border-radius: 999px;
+    padding: 5px 10px; font-size: 12px; font-weight: 800; color: var(--ink);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.14);
+  }
+  .icon-btn {
+    width: 36px; height: 36px; border-radius: 50%; border: 1.5px solid var(--border);
+    background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    font-size: 16px; display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.14); pointer-events: auto;
+  }
+  .icon-btn:active { transform: scale(0.92); }
+
+  .unlock-bar {
+    pointer-events: auto; background: var(--glass); backdrop-filter: blur(10px);
+    border: 1.5px solid var(--border); border-radius: 14px; padding: 6px 10px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.12); max-width: 290px;
+  }
+  .unlock-meta { display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; margin-bottom: 4px; gap: 8px; }
+  .progress-track { height: 7px; border-radius: 999px; background: rgba(93, 64, 55, 0.16); overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #f59e0b, #ea580c); transition: width 0.2s ease; }
+
+  .toast {
+    position: fixed; left: 50%; top: 108px; transform: translateX(-50%) translateY(-10px);
+    background: var(--glass-dark); color: #fff8e7; backdrop-filter: blur(10px);
+    padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 800;
+    opacity: 0; pointer-events: none; transition: opacity 0.22s, transform 0.22s;
+    z-index: 30; text-align: center; max-width: 90vw; box-shadow: 0 8px 22px rgba(0,0,0,0.28);
+    border: 1px solid rgba(255, 224, 130, 0.45);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.good { background: rgba(21, 128, 61, 0.92); border-color: #bbf7d0; }
+  .toast.warn { background: rgba(185, 28, 28, 0.92); border-color: #fecaca; }
+
+  .speech-bubble {
+    position: fixed; left: 50%; top: 24%; transform: translate(-50%, -50%) scale(0.8);
+    background: #fffdf5; color: var(--ink); border: 2.5px solid #5d4037;
+    border-radius: 20px; padding: 7px 14px; font-weight: 900; font-size: 15px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.22); pointer-events: none;
+    opacity: 0; transition: opacity 0.16s, transform 0.18s cubic-bezier(0.2, 1.4, 0.4, 1); z-index: 15;
+    white-space: nowrap;
+  }
+  .speech-bubble.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+  .hint-chip {
+    position: fixed; left: 50%; bottom: 184px; transform: translateX(-50%);
+    background: rgba(255, 250, 235, 0.9); color: var(--ink);
+    border: 1.5px solid var(--border); border-radius: 999px;
+    padding: 6px 14px; font-size: 12px; font-weight: 800;
+    pointer-events: none; z-index: 12; box-shadow: 0 4px 12px rgba(0,0,0,0.16);
+    white-space: nowrap;
+  }
+
+  /* Station trays (Crack / Pan) */
+  .station-panel {
+    position: fixed; left: 10px; right: 10px; bottom: calc(74px + env(safe-area-inset-bottom));
+    background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1.5px solid var(--border); border-radius: 18px; padding: 9px 10px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.22); z-index: 18;
+    display: none; flex-direction: column; gap: 7px; max-height: 220px;
+  }
+  .station-panel.active { display: flex; }
+  .tray-label {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 800; color: var(--muted);
+  }
+  .h-scroll {
+    display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .h-scroll::-webkit-scrollbar { display: none; }
+  .item-card {
+    flex: 0 0 auto; min-width: 78px; padding: 6px 8px; border-radius: 12px;
+    background: rgba(255,255,255,0.88); border: 1.5px solid rgba(93, 64, 55, 0.22);
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    font-size: 11px; font-weight: 800; color: var(--ink); cursor: pointer;
+    transition: transform 0.12s, border-color 0.12s;
+  }
+  .item-card:active { transform: scale(0.94); }
+  .item-card.selected { border-color: #d97706; background: #fef3c7; box-shadow: 0 0 0 2px rgba(217,119,6,0.25); }
+  .item-card.locked { opacity: 0.56; background: rgba(230, 224, 218, 0.72); }
+  .swatch { width: 18px; height: 22px; border-radius: 50% 50% 46% 46% / 60% 60% 40% 40%; border: 1.5px solid rgba(0,0,0,0.28); box-shadow: inset -3px -3px 5px rgba(0,0,0,0.25), inset 3px 3px 5px rgba(255,255,255,0.65); }
+
+  .action-btn {
+    width: 100%; border: none; border-radius: 12px; padding: 9px 12px;
+    font-size: 13px; font-weight: 900; color: #fff; cursor: pointer;
+    background: linear-gradient(135deg, #f59e0b, #c2410c);
+    box-shadow: 0 4px 12px rgba(194, 65, 12, 0.35);
+  }
+  .action-btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+  .action-btn.green { background: linear-gradient(135deg, #22c55e, #15803d); box-shadow: 0 4px 12px rgba(21,128,61,0.35); }
+  .action-btn:active:not(:disabled) { transform: scale(0.98); }
+
+  /* Cook meter */
+  .cook-meter-wrap { display: flex; flex-direction: column; gap: 3px; }
+  .cook-bar {
+    position: relative; height: 14px; border-radius: 999px;
+    background: linear-gradient(90deg, #e5e7eb 0%, #fde68a 42%, #22c55e 56%, #22c55e 76%, #ea580c 88%, #451a03 100%);
+    border: 1.5px solid rgba(59,36,22,0.35); overflow: visible;
+  }
+  .cook-needle {
+    position: absolute; top: -3px; bottom: -3px; width: 5px; border-radius: 4px;
+    background: #ffffff; border: 1.5px solid #1c1917; transform: translateX(-50%);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+  }
+
+  /* Bottom navigation dock */
+  .nav-dock {
+    position: fixed; left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom));
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; z-index: 20;
+  }
+  .nav-btn {
+    position: relative; border: 1.5px solid var(--border); border-radius: 16px;
+    background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    padding: 8px 6px; font-size: 12px; font-weight: 900; color: var(--ink);
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    cursor: pointer; box-shadow: 0 6px 16px rgba(0,0,0,0.18);
+  }
+  .nav-btn.active {
+    background: linear-gradient(135deg, #fff7d6, #fde68a);
+    border-color: #d97706; transform: translateY(-2px);
+  }
+  .badge {
+    position: absolute; top: -5px; right: -4px; min-width: 19px; height: 19px;
+    border-radius: 999px; background: #dc2626; color: #fff; font-size: 10px;
+    font-weight: 900; display: none; align-items: center; justify-content: center;
+    padding: 0 5px; border: 1.5px solid #fff;
+  }
+  .badge.show { display: inline-flex; }
+
+  .empty-note { font-size: 11px; font-weight: 700; color: var(--muted); padding: 6px 2px; }
+
+  /* Floating +/- overlay */
+  #floaters { position: fixed; inset: 0; pointer-events: none; z-index: 16; overflow: hidden; }
+  .floater {
+    position: fixed; font-weight: 900; font-size: 16px; color: #fff;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.65); pointer-events: none;
+    animation: rise 0.9s ease-out forwards; white-space: nowrap;
+  }
+  @keyframes rise {
+    0% { opacity: 1; transform: translate(-50%, 0) scale(0.85); }
+    20% { transform: translate(-50%, -12px) scale(1.1); }
+    100% { opacity: 0; transform: translate(-50%, -68px) scale(0.95); }
+  }
+
+  /* Simple Collection modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.48); backdrop-filter: blur(4px);
+    z-index: 40; display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-card {
+    width: 100%; max-width: 380px; max-height: 82vh; overflow-y: auto;
+    background: #fff9eb; border-radius: 22px; padding: 16px;
+    border: 2px solid #d4a359; box-shadow: 0 20px 44px rgba(0,0,0,0.35);
+  }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .recipe-row {
+    display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+    background: #fff; border-radius: 14px; border: 1.5px solid rgba(93,64,55,0.14);
+    margin-bottom: 7px; font-size: 12px;
+  }
+</style>
+</head>
+<body>
+<canvas id="scene-canvas"></canvas>
+<div id="floaters"></div>
+
+<div class="hud-top">
+  <div class="hud-row">
+    <div class="pill-group">
+      <div class="pill" title="Toplam yumurtlatılan">🥚 <span id="hud-laid">0</span></div>
+      <div class="pill" title="Sağlam kıymetli yumurta">💎 <span id="hud-intact">0</span></div>
+      <div class="pill" title="Şef Puanı">⭐ <span id="hud-score">0</span></div>
+    </div>
+    <div class="pill-group">
+      <button class="icon-btn" id="btn-collection" title="Koleksiyon & Çekiçler">📖</button>
+      <button class="icon-btn" id="btn-mute" title="Ses">🔊</button>
+    </div>
+  </div>
+  <div class="unlock-bar" id="unlock-bar">
+    <div class="unlock-meta">
+      <span id="unlock-title">🔨 Tahta Çekiç</span>
+      <span id="unlock-count">0 / 5 🥚</span>
+    </div>
+    <div class="progress-track"><div class="progress-fill" id="unlock-fill" style="width:0%"></div></div>
+  </div>
+</div>
+
+<div class="speech-bubble" id="speech">GIDAK!</div>
+<div class="toast" id="toast"></div>
+<div class="hint-chip" id="hint-chip">👆 Tavuğa dokun, yumurtalar düşsün!</div>
+
+<!-- CRACK STATION PANEL -->
+<div class="station-panel" id="panel-crack">
+  <div class="tray-label">
+    <span>💎 Kıymetli Yumurtaların</span>
+    <span id="crack-req-label">Seçili yumurta yok</span>
+  </div>
+  <div class="h-scroll" id="intact-tray"></div>
+  <div class="tray-label"><span>🔨 Çekiçlerin</span><span id="hammer-desc">—</span></div>
+  <div class="h-scroll" id="hammer-tray"></div>
+  <button class="action-btn" id="btn-swing" disabled>🔨 Çekiçle Vur!</button>
+</div>
+
+<!-- FRYING PAN PANEL -->
+<div class="station-panel" id="panel-pan">
+  <div class="tray-label">
+    <span>🥣 Kırılmış Kıymetli Yumurtalar</span>
+    <span id="pan-status-label">Tavaya yumurta dök</span>
+  </div>
+  <div class="h-scroll" id="cracked-tray"></div>
+  <div class="cook-meter-wrap" id="cook-meter-wrap" style="display:none">
+    <div class="tray-label">
+      <span>🔥 Pişme Durumu</span>
+      <span id="cook-stage-text">Çiğ...</span>
+    </div>
+    <div class="cook-bar"><div class="cook-needle" id="cook-needle" style="left:0%"></div></div>
+  </div>
+  <button class="action-btn" id="btn-pan-action" disabled>🍳 Tavaya Dök</button>
+</div>
+
+<!-- Bottom 3-Scene Dock -->
+<div class="nav-dock">
+  <button class="nav-btn active" data-mode="farm">
+    <span style="font-size:19px">🐔</span><span>Kümes</span>
+  </button>
+  <button class="nav-btn" data-mode="crack">
+    <span style="font-size:19px">🔨</span><span>Kırma</span>
+    <span class="badge" id="badge-intact">0</span>
+  </button>
+  <button class="nav-btn" data-mode="pan">
+    <span style="font-size:19px">🍳</span><span>Tava</span>
+    <span class="badge" id="badge-cracked">0</span>
+  </button>
+</div>
+
+<!-- Collection Modal -->
+<div class="modal-backdrop" id="collection-modal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div style="font-size:17px;font-weight:900">📖 Kıymetli Rehber & Tarifler</div>
+      <button class="icon-btn" id="btn-close-modal" style="width:32px;height:32px;font-size:14px">✕</button>
+    </div>
+    <div id="modal-content"></div>
+    <button class="action-btn" id="btn-reset" style="margin-top:8px;background:linear-gradient(135deg,#dc2626,#991b1b)">İlerlemeyi Sıfırla</button>
+  </div>
+</div>
+
+<script src="three.min.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  // ---------------- GAME DATA DEFINITIONS ----------------
+  const EGG_TYPES = [
+    { id: 'porcelain', name: 'Porselen', tier: 1, reqHammer: 1, color: 0xf4eee1, emissive: 0x3b3528, yolk: 0xffa726, dish: 'Porselen Sahanda', metal: 0.12, rough: 0.16, clearcoat: 0.9, points: 25, weight: 34, hex: '#f4eee1' },
+    { id: 'copper',    name: 'Bakır',    tier: 2, reqHammer: 2, color: 0xc8743a, emissive: 0x451f0a, yolk: 0xffb74d, dish: 'Karamel Bakır',    metal: 0.85, rough: 0.24, clearcoat: 0.7, points: 55, weight: 25, hex: '#c8743a' },
+    { id: 'silver',    name: 'Gümüş',    tier: 3, reqHammer: 3, color: 0xdbe3ea, emissive: 0x263238, yolk: 0xfff176, dish: 'İnci Gümüş Omlet', metal: 0.92, rough: 0.14, clearcoat: 0.95, points: 110, weight: 17, hex: '#dbe3ea' },
+    { id: 'emerald',   name: 'Zümrüt',   tier: 4, reqHammer: 4, color: 0x10b981, emissive: 0x064e3b, yolk: 0x6ee7b7, dish: 'Zümrüt Gurme',     metal: 0.35, rough: 0.12, clearcoat: 1.0, points: 210, weight: 12, hex: '#10b981' },
+    { id: 'ruby',      name: 'Yakut',    tier: 5, reqHammer: 5, color: 0xe11d48, emissive: 0x5c071b, yolk: 0xfda4af, dish: 'Yakut Alev Yumurta', metal: 0.45, rough: 0.11, clearcoat: 1.0, points: 360, weight: 8,  hex: '#e11d48' },
+    { id: 'diamond',   name: 'Elmas',    tier: 6, reqHammer: 6, color: 0x7dd3fc, emissive: 0x1d4ed8, yolk: 0xe0f2fe, dish: 'Elmas Efsane',     metal: 0.75, rough: 0.05, clearcoat: 1.0, points: 650, weight: 4,  hex: '#7dd3fc' }
+  ];
+
+  const HAMMERS = [
+    { id: 'wood',     tier: 1, name: 'Tahta',   reqEggs: 5,   headColor: 0x9c6644, handleColor: 0xc89f74, metal: 0.08, rough: 0.72, desc: 'Porselen kırar' },
+    { id: 'stone',    tier: 2, name: 'Taş',     reqEggs: 18,  headColor: 0x7c8085, handleColor: 0x8d5524, metal: 0.18, rough: 0.85, desc: 'Bakıra kadar' },
+    { id: 'iron',     tier: 3, name: 'Demir',   reqEggs: 40,  headColor: 0x94a3b8, handleColor: 0x6b4226, metal: 0.88, rough: 0.30, desc: 'Gümüşe kadar' },
+    { id: 'gold',     tier: 4, name: 'Altın',   reqEggs: 80,  headColor: 0xf5b301, handleColor: 0x78350f, metal: 0.94, rough: 0.18, desc: 'Zümrüte kadar' },
+    { id: 'crystal',  tier: 5, name: 'Kristal', reqEggs: 140, headColor: 0xa855f7, handleColor: 0x334155, metal: 0.45, rough: 0.10, desc: 'Yakuta kadar' },
+    { id: 'titan',    tier: 6, name: 'Titan',   reqEggs: 220, headColor: 0x38bdf8, handleColor: 0x0f172a, metal: 0.95, rough: 0.08, desc: 'Her şeyi kırar!' }
+  ];
+
+  const CLUCK_TEXTS = ['GIDAK!', 'Gıd-gıd-gıdak!', 'GUGUK!', 'Kıymetli geliyor!', 'Gıdaaak!', 'Bavak!'];
+
+  function defaultState() {
+    return {
+      laidEggs: 0,
+      brokenEggs: 0,
+      chefScore: 0,
+      soundEnabled: true,
+      selectedHammer: 1,
+      selectedIntactId: 'porcelain',
+      selectedCrackedId: null,
+      intact: { porcelain: 0, copper: 0, silver: 0, emerald: 0, ruby: 0, diamond: 0 },
+      cracked: { porcelain: 0, copper: 0, silver: 0, emerald: 0, ruby: 0, diamond: 0 },
+      cooked: { porcelain: 0, copper: 0, silver: 0, emerald: 0, ruby: 0, diamond: 0 }
+    };
+  }
+
+  let state = defaultState();
+  function loadState() {
+    try {
+      let raw = null;
+      if (window.AndroidBridge && typeof window.AndroidBridge.loadState === 'function') {
+        raw = window.AndroidBridge.loadState();
+      } else {
+        raw = localStorage.getItem('gidak_3d_save_v1');
+      }
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        state = Object.assign(defaultState(), parsed);
+        state.intact = Object.assign(defaultState().intact, parsed.intact || {});
+        state.cracked = Object.assign(defaultState().cracked, parsed.cracked || {});
+        state.cooked = Object.assign(defaultState().cooked, parsed.cooked || {});
+      }
+    } catch (_) {}
+  }
+  let saveTimer = null;
+  function saveState() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try {
+        const s = JSON.stringify(state);
+        if (window.AndroidBridge && typeof window.AndroidBridge.saveState === 'function') {
+          window.AndroidBridge.saveState(s);
+        } else {
+          localStorage.setItem('gidak_3d_save_v1', s);
+        }
+      } catch (_) {}
+    }, 180);
+  }
+  loadState();
+
+  // ---------------- AUDIO & HAPTICS BRIDGE ----------------
+  let webCtx = null;
+  function playAudio(evt) {
+    if (!state.soundEnabled) return;
+    if (window.AndroidBridge && typeof window.AndroidBridge.playSound === 'function') {
+      window.AndroidBridge.playSound(evt);
+      return;
+    }
+    // Lightweight Web Audio fallback for browser preview
+    try {
+      if (!webCtx) webCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (webCtx.state === 'suspended') webCtx.resume();
+      const now = webCtx.currentTime;
+      const tone = (f0, f1, dur, type='sine', vol=0.18, delay=0) => {
+        const o = webCtx.createOscillator(), g = webCtx.createGain();
+        o.type = type; o.frequency.setValueAtTime(f0, now + delay);
+        o.frequency.exponentialRampToValueAtTime(Math.max(40, f1), now + delay + dur);
+        g.gain.setValueAtTime(vol, now + delay);
+        g.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+        o.connect(g); g.connect(webCtx.destination);
+        o.start(now + delay); o.stop(now + delay + dur + 0.02);
+      };
+      if (evt === 'cluck') { tone(520 + Math.random()*120, 320, 0.08, 'triangle', 0.22); tone(660, 420, 0.12, 'sawtooth', 0.09, 0.07); }
+      else if (evt === 'egg_splat') { tone(240, 75, 0.14, 'sawtooth', 0.18); }
+      else if (evt === 'precious_clink') { tone(1680, 1720, 0.25, 'sine', 0.15); tone(2240, 2240, 0.22, 'sine', 0.10, 0.06); }
+      else if (evt === 'hammer_crack') { tone(140, 48, 0.16, 'square', 0.24); tone(1280, 880, 0.22, 'sine', 0.14, 0.03); }
+      else if (evt === 'hammer_bounce') { tone(980, 1180, 0.22, 'triangle', 0.18); tone(740, 620, 0.16, 'sine', 0.12, 0.05); }
+      else if (evt === 'hammer_unlock') { [523,659,784,1046].forEach((f,i)=>tone(f,f,0.22,'triangle',0.15,i*0.07)); }
+      else if (evt === 'dish_serve') { tone(1174,1174,0.28,'sine',0.16); tone(1568,1568,0.42,'sine',0.16,0.09); }
+      else if (evt === 'pan_sizzle') {
+        const buf = webCtx.createBuffer(1, webCtx.sampleRate*0.45, webCtx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i=0;i<d.length;i++) d[i] = (Math.random()*2-1)*0.18*Math.exp(-i/(webCtx.sampleRate*0.35));
+        const src = webCtx.createBufferSource(); src.buffer = buf;
+        const hp = webCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+        src.connect(hp); hp.connect(webCtx.destination); src.start();
+      }
+    } catch (_) {}
+  }
+  function haptic(strong=false) {
+    if (window.AndroidBridge && typeof window.AndroidBridge.vibrate === 'function') {
+      window.AndroidBridge.vibrate(strong);
+    }
+  }
+
+  // ---------------- PROCEDURAL PBR TEXTURES ----------------
+  function makeCanvasTex(w, h, drawFn, repeatX=1, repeatY=1) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    drawFn(c.getContext('2d'), w, h);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  const grassTex = makeCanvasTex(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#537b35'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4200; i++) {
+      const x = Math.random()*w, y = Math.random()*h;
+      const shade = 65 + Math.floor(Math.random()*45);
+      ctx.fillStyle = `rgb(${shade-10}, ${shade+35}, ${Math.floor(shade*0.48)})`;
+      ctx.fillRect(x, y, 2 + Math.random()*4, 3 + Math.random()*7);
+    }
+    // Warm dirt flecks under coop
+    for (let i = 0; i < 380; i++) {
+      ctx.fillStyle = `rgba(122, 92, 58, ${0.18 + Math.random()*0.25})`;
+      ctx.beginPath(); ctx.arc(Math.random()*w, Math.random()*h, 2+Math.random()*5, 0, Math.PI*2); ctx.fill();
+    }
+  }, 4, 4);
+
+  const woodTex = makeCanvasTex(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#8b5a2b'; ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 3) {
+      const d = Math.sin(y * 0.08) * 18 + (Math.random()-0.5)*16;
+      ctx.fillStyle = `rgb(${135+d}, ${88+d*0.7}, ${46+d*0.4})`;
+      ctx.fillRect(0, y, w, 3);
+    }
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = 'rgba(40,22,10,0.22)'; ctx.fillRect(0, i*64, w, 2);
+    }
+  }, 1, 1);
+
+  const stumpTopTex = makeCanvasTex(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#c99c66'; ctx.fillRect(0, 0, w, h);
+    const cx = w/2, cy = h/2;
+    for (let r = 240; r > 6; r -= 10) {
+      ctx.strokeStyle = r % 20 === 0 ? 'rgba(110,70,35,0.34)' : 'rgba(235,198,145,0.25)';
+      ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(cx, cy, r + (Math.random()-0.5)*3, 0, Math.PI*2); ctx.stroke();
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = Math.random()*Math.PI*2;
+      ctx.strokeStyle = 'rgba(72,44,20,0.28)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx+Math.cos(a)*220, cy+Math.sin(a)*220); ctx.stroke();
+    }
+  }, 1, 1);
+
+  const featherTex = makeCanvasTex(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#f9f2e4'; ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 16) {
+      for (let x = 0; x < w; x += 22) {
+        const ox = ((y/16)%2)*11;
+        ctx.strokeStyle = 'rgba(165, 130, 95, 0.28)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x+ox, y, 13, 0.15*Math.PI, 0.85*Math.PI); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.26)';
+        ctx.beginPath(); ctx.arc(x+ox, y-2, 9, 0, Math.PI*2); ctx.fill();
+      }
+    }
+  }, 2, 2);
+
+  const castIronTex = makeCanvasTex(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#242629'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 6000; i++) {
+      const v = 24 + Math.floor(Math.random()*28);
+      ctx.fillStyle = `rgb(${v},${v},${v+2})`;
+      ctx.fillRect(Math.random()*w, Math.random()*h, 2, 2);
+    }
+  }, 2, 2);
+
+  const tileTex = makeCanvasTex(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#e7dcc9'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#f6efe2';
+    for (let y = 0; y < 4; y++) {
+      for (let x = 0; x < 4; x++) {
+        const ox = (y % 2) * 32;
+        ctx.fillRect(x*64 + ox + 2 - (x*64+ox>250?256:0), y*64 + 2, 60, 60);
+      }
+    }
+  }, 3, 2);
+
+  function createEnvMap(renderer) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0.0, '#6db3f2');
+    g.addColorStop(0.45, '#e8f4fc');
+    g.addColorStop(0.52, '#fff0c8');
+    g.addColorStop(0.60, '#8ba86b');
+    g.addColorStop(1.0, '#3e2d1e');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 256);
+    // Bright sun hotspot for crisp specular highlights
+    const sg = ctx.createRadialGradient(380, 62, 4, 380, 62, 54);
+    sg.addColorStop(0, 'rgba(255,255,245,1)');
+    sg.addColorStop(0.3, 'rgba(255,235,175,0.65)');
+    sg.addColorStop(1, 'rgba(255,235,175,0)');
+    ctx.fillStyle = sg; ctx.fillRect(0, 0, 512, 256);
+    const equirect = new THREE.CanvasTexture(c);
+    equirect.mapping = THREE.EquirectangularReflectionMapping;
+    if (THREE.sRGBEncoding) equirect.encoding = THREE.sRGBEncoding;
+    const env = pmrem.fromEquirectangular(equirect).texture;
+    equirect.dispose(); pmrem.dispose();
+    return env;
+  }
+
+  // ---------------- SHARED 3D GEOMETRIES ----------------
+  function makeEggGeo(scale = 1, segs = 28) {
+    const pts = [];
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24;
+      const a = t * Math.PI;
+      const r = Math.sin(a) * (0.72 + 0.14 * Math.cos(a)) * 0.42 * scale;
+      const y = -Math.cos(a) * 0.44 * scale;
+      pts.push(new THREE.Vector2(Math.max(0.001, r), y));
+    }
+    return new THREE.LatheGeometry(pts, segs);
+  }
+  const sharedEggGeo = makeEggGeo(1, 28);
+  const halfEggGeoTop = (() => {
+    const pts = [];
+    for (let i = 12; i <= 24; i++) {
+      const t = i / 24; const a = t * Math.PI;
+      const r = Math.sin(a) * (0.72 + 0.14 * Math.cos(a)) * 0.42;
+      pts.push(new THREE.Vector2(Math.max(0.001, r), -Math.cos(a) * 0.44));
+    }
+    return new THREE.LatheGeometry(pts, 24);
+  })();
+  const halfEggGeoBot = (() => {
+    const pts = [];
+    for (let i = 0; i <= 12; i++) {
+      const t = i / 24; const a = t * Math.PI;
+      const r = Math.sin(a) * (0.72 + 0.14 * Math.cos(a)) * 0.42;
+      pts.push(new THREE.Vector2(Math.max(0.001, r), -Math.cos(a) * 0.44));
+    }
+    return new THREE.LatheGeometry(pts, 24);
+  })();
+
+  function eggMaterial(typeObj) {
+    return new THREE.MeshPhysicalMaterial({
+      color: typeObj.color,
+      emissive: typeObj.emissive,
+      emissiveIntensity: 0.25,
+      metalness: typeObj.metal,
+      roughness: typeObj.rough,
+      clearcoat: typeObj.clearcoat,
+      clearcoatRoughness: 0.08,
+      reflectivity: 0.95
+    });
+  }
+
+  function buildHammerMesh(h) {
+    const g = new THREE.Group();
+    const handleMat = new THREE.MeshStandardMaterial({
+      color: h.handleColor, map: woodTex, roughness: 0.65, metalness: 0.08
+    });
+    const headMat = new THREE.MeshPhysicalMaterial({
+      color: h.headColor, metalness: h.metal, roughness: h.rough,
+      clearcoat: h.tier >= 5 ? 1.0 : 0.35, emissive: h.tier >= 5 ? h.headColor : 0x000000,
+      emissiveIntensity: h.tier >= 5 ? 0.25 : 0
+    });
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.095, 1.85, 14), handleMat);
+    handle.position.y = 0.88; handle.castShadow = true; g.add(handle);
+    // Grip wrap
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.099, 0.102, 0.42, 14),
+      new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.9 }));
+    grip.position.y = 0.22; g.add(grip);
+
+    // Hammer head (wider/more ornate for higher tiers)
+    const headLen = 0.82 + h.tier * 0.06;
+    const headRad = 0.24 + h.tier * 0.015;
+    let head;
+    if (h.tier === 1) {
+      head = new THREE.Mesh(new THREE.CylinderGeometry(headRad, headRad, headLen, 18), headMat);
+      head.rotation.z = Math.PI / 2;
+    } else if (h.tier === 2) {
+      head = new THREE.Mesh(new THREE.BoxGeometry(headLen, headRad*1.65, headRad*1.65), headMat);
+    } else {
+      head = new THREE.Mesh(new THREE.BoxGeometry(headLen*1.08, headRad*1.75, headRad*1.65), headMat);
+      // Chamfered forged caps
+      const capGeo = new THREE.CylinderGeometry(headRad*0.86, headRad*0.92, 0.12, h.tier >= 5 ? 6 : 16);
+      [-1, 1].forEach(side => {
+        const cap = new THREE.Mesh(capGeo, headMat);
+        cap.rotation.z = Math.PI / 2;
+        cap.position.x = side * (headLen*0.56);
+        g.add(cap);
+        cap.position.y = 1.72;
+      });
+    }
+    head.position.y = 1.72; head.castShadow = true; g.add(head);
+
+    // Gold collar on tier 3+
+    if (h.tier >= 3) {
+      const collar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.115, 0.115, 0.16, 14),
+        new THREE.MeshStandardMaterial({ color: 0xf5b301, metalness: 0.95, roughness: 0.2 })
+      );
+      collar.position.y = 1.48; g.add(collar);
+    }
+    return g;
+  }
+
+  // ---------------- THREE.JS SETUP ----------------
+  const canvas = document.getElementById('scene-canvas');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
+
+  const envMap = createEnvMap(renderer);
+
+  // ---------------- SCENE 1: 3D REALISTIC FARMYARD ----------------
+  const farmScene = new THREE.Scene();
+  farmScene.background = new THREE.Color(0x9bd2f5);
+  farmScene.fog = new THREE.Fog(0xbfe3f7, 14, 34);
+  farmScene.environment = envMap;
+
+  const farmCam = new THREE.PerspectiveCamera(42, 1, 0.1, 80);
+  farmCam.position.set(0, 2.85, 6.9);
+  farmCam.lookAt(0, 1.05, 0);
+
+  const farmHemi = new THREE.HemisphereLight(0xdff2ff, 0x5c7d3c, 0.95);
+  farmScene.add(farmHemi);
+  const farmSun = new THREE.DirectionalLight(0xfff4d6, 1.45);
+  farmSun.position.set(6, 10, 6);
+  farmSun.castShadow = true;
+  farmSun.shadow.mapSize.set(1024, 1024);
+  farmSun.shadow.camera.near = 1; farmSun.shadow.camera.far = 26;
+  const sc = 7;
+  farmSun.shadow.camera.left = -sc; farmSun.shadow.camera.right = sc;
+  farmSun.shadow.camera.top = sc; farmSun.shadow.camera.bottom = -sc;
+  farmSun.shadow.bias = -0.0005;
+  farmScene.add(farmSun);
+
+  // Ground
+  const ground = new THREE.Mesh(
+    new THREE.CircleGeometry(28, 48),
+    new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.94, metalness: 0.02 })
+  );
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+  farmScene.add(ground);
+
+  // Soft dirt landing patch directly under the chicken
+  const dirtPatch = new THREE.Mesh(
+    new THREE.CircleGeometry(2.35, 32),
+    new THREE.MeshStandardMaterial({ color: 0x8f6b47, roughness: 0.96 })
+  );
+  dirtPatch.rotation.x = -Math.PI / 2; dirtPatch.position.y = 0.01; dirtPatch.receiveShadow = true;
+  farmScene.add(dirtPatch);
+
+  // Woven straw ring
+  const strawRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.95, 0.14, 10, 28),
+    new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.92 })
+  );
+  strawRing.rotation.x = Math.PI / 2; strawRing.position.set(0, 0.08, 0.15);
+  strawRing.castShadow = true; strawRing.receiveShadow = true;
+  farmScene.add(strawRing);
+
+  // Wooden fence behind chicken
+  const fenceMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xb07c4f, roughness: 0.88 });
+  for (let i = -5; i <= 5; i++) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.35, 0.22), fenceMat);
+    post.position.set(i * 1.65, 0.65, -3.4); post.castShadow = true; farmScene.add(post);
+  }
+  [0.42, 0.96].forEach(ry => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(17.5, 0.14, 0.10), fenceMat);
+    rail.position.set(0, ry, -3.32); rail.castShadow = true; farmScene.add(rail);
+  });
+
+  // Cozy Red Barn in background
+  const barnGroup = new THREE.Group();
+  const barnBody = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.7, 3.0),
+    new THREE.MeshStandardMaterial({ map: woodTex, color: 0xb92b27, roughness: 0.82 }));
+  barnBody.position.y = 1.35; barnBody.castShadow = true; barnGroup.add(barnBody);
+  const barnRoof = new THREE.Mesh(new THREE.ConeGeometry(3.2, 1.85, 4),
+    new THREE.MeshStandardMaterial({ color: 0x4b3326, roughness: 0.9 }));
+  barnRoof.position.y = 3.55; barnRoof.rotation.y = Math.PI / 4; barnRoof.scale.set(1.18, 1, 0.88);
+  barnRoof.castShadow = true; barnGroup.add(barnRoof);
+  const barnDoor = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.5, 0.12),
+    new THREE.MeshStandardMaterial({ color: 0x7c1c19, roughness: 0.88 }));
+  barnDoor.position.set(0, 0.78, 1.5); barnGroup.add(barnDoor);
+  const hayBale = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.85, 16),
+    new THREE.MeshStandardMaterial({ color: 0xdcb04c, roughness: 0.95 }));
+  hayBale.rotation.z = Math.PI / 2; hayBale.position.set(2.8, 0.45, 0.6); hayBale.castShadow = true; barnGroup.add(hayBale);
+  barnGroup.position.set(-2.9, 0, -8.5); barnGroup.rotation.y = 0.28;
+  farmScene.add(barnGroup);
+
+  // Fluffy 3D clouds
+  const clouds = [];
+  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, emissive: 0x223344, emissiveIntensity: 0.1 });
+  for (let i = 0; i < 4; i++) {
+    const cg = new THREE.Group();
+    [[-0.9,0,0,0.8],[0,0.3,0,1.05],[0.9,0.05,0,0.78]].forEach(([x,y,z,r])=>{
+      const s = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), cloudMat);
+      s.position.set(x,y,z); s.scale.set(1.2,0.68,0.85); cg.add(s);
+    });
+    cg.position.set(-9 + i*6.5, 5.4 + (i%2)*1.0, -14 - i*1.2);
+    farmScene.add(cg); clouds.push(cg);
+  }
+
+  // ---- Detailed 3D Feathered Chicken ----
+  const chickenRoot = new THREE.Group();
+  chickenRoot.position.set(0, 1.62, 0.1);
+  farmScene.add(chickenRoot);
+
+  // Perched on a rustic wooden fence post / roost perch so eggs visibly DROP down!
+  const roostBar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 2.2, 14), fenceMat);
+  roostBar.rotation.z = Math.PI / 2; roostBar.position.set(0, 1.48, 0.1); roostBar.castShadow = true;
+  farmScene.add(roostBar);
+  [-1.02, 1.02].forEach(lx => {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 1.56, 10), fenceMat);
+    leg.position.set(lx, 0.76, 0.1); leg.castShadow = true; farmScene.add(leg);
+  });
+
+  const bodyMat = new THREE.MeshPhysicalMaterial({
+    color: 0xfff8eb, map: featherTex, roughness: 0.78, metalness: 0.02, sheen: 0.45, clearcoat: 0.08
+  });
+  const gingerMat = new THREE.MeshStandardMaterial({ color: 0xd98a4e, map: featherTex, roughness: 0.82 });
+  const combMat = new THREE.MeshStandardMaterial({ color: 0xd92626, roughness: 0.45, metalness: 0.05 });
+  const beakMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.08 });
+  const legMat = new THREE.MeshStandardMaterial({ color: 0xe68a00, roughness: 0.5 });
+
+  // Plump feathered torso
+  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.76, 28, 22), bodyMat);
+  torso.scale.set(0.96, 0.90, 1.15); torso.position.y = 0.62; torso.castShadow = true;
+  chickenRoot.add(torso);
+
+  // Breast puff
+  const breast = new THREE.Mesh(new THREE.SphereGeometry(0.54, 22, 18), bodyMat);
+  breast.position.set(0, 0.66, 0.46); breast.scale.set(0.98, 0.94, 0.86); breast.castShadow = true;
+  chickenRoot.add(breast);
+
+  // Neck + Head group (for lively bobbing)
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.16, 0.44);
+  chickenRoot.add(headGroup);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 20), bodyMat);
+  head.scale.set(0.95, 1.0, 1.06); head.castShadow = true; headGroup.add(head);
+
+  // Comb (3 realistic red ridges)
+  [-0.14, 0.0, 0.14].forEach((cz, idx) => {
+    const ridge = new THREE.Mesh(new THREE.SphereGeometry(idx===1 ? 0.14 : 0.11, 14, 12), combMat);
+    ridge.scale.set(0.48, idx===1 ? 1.4 : 1.1, 0.92);
+    ridge.position.set(0, 0.42 - Math.abs(cz)*0.3, cz + 0.02); ridge.castShadow = true;
+    headGroup.add(ridge);
+  });
+
+  // Wattle
+  [-0.06, 0.06].forEach(wx => {
+    const wat = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), combMat);
+    wat.scale.set(0.6, 1.45, 0.85); wat.position.set(wx, -0.22, 0.36);
+    headGroup.add(wat);
+  });
+
+  // Articulated Upper & Lower Beak
+  const upperBeak = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.32, 12), beakMat);
+  upperBeak.rotation.x = Math.PI / 2; upperBeak.position.set(0, 0.01, 0.48); upperBeak.scale.set(1, 1, 0.72);
+  headGroup.add(upperBeak);
+  const lowerBeakPivot = new THREE.Group();
+  lowerBeakPivot.position.set(0, -0.05, 0.36);
+  const lowerBeak = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.25, 12), beakMat);
+  lowerBeak.rotation.x = Math.PI / 2; lowerBeak.position.set(0, -0.02, 0.11); lowerBeak.scale.set(1, 1, 0.55);
+  lowerBeakPivot.add(lowerBeak);
+  headGroup.add(lowerBeakPivot);
+
+  // Glossy realistic eyes
+  const eyeMat = new THREE.MeshPhysicalMaterial({ color: 0x16110d, roughness: 0.05, clearcoat: 1.0 });
+  const irisMat = new THREE.MeshStandardMaterial({ color: 0xc26d1f, roughness: 0.25 });
+  const eyeMeshes = [];
+  [-0.24, 0.24].forEach(ex => {
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.082, 14, 12), irisMat);
+    iris.position.set(ex, 0.12, 0.30); headGroup.add(iris);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 12), eyeMat);
+    pupil.position.set(ex * 1.06, 0.12, 0.34); headGroup.add(pupil);
+    eyeMeshes.push(iris, pupil);
+  });
+
+  // Layered Wings
+  const wingPivots = [];
+  [-1, 1].forEach(side => {
+    const wp = new THREE.Group();
+    wp.position.set(side * 0.62, 0.80, -0.02);
+    const wing = new THREE.Mesh(new THREE.SphereGeometry(0.46, 18, 14), gingerMat);
+    wing.scale.set(0.36, 0.72, 1.25); wing.position.set(side * 0.12, -0.10, -0.05);
+    wing.castShadow = true; wp.add(wing);
+    chickenRoot.add(wp);
+    wingPivots.push({ side, pivot: wp });
+  });
+
+  // Fan of tail feathers
+  for (let i = -2; i <= 2; i++) {
+    const tf = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.85, 8), i%2===0 ? bodyMat : gingerMat);
+    tf.position.set(i * 0.12, 1.08 - Math.abs(i)*0.07, -0.88);
+    tf.rotation.x = -0.58; tf.rotation.z = -i * 0.22;
+    tf.scale.set(1, 1, 0.32); tf.castShadow = true;
+    chickenRoot.add(tf);
+  }
+
+  // Legs resting on roost bar
+  [-0.24, 0.24].forEach(lx => {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.38, 10), legMat);
+    leg.position.set(lx, 0.02, 0.02); chickenRoot.add(leg);
+    [-0.08, 0, 0.08].forEach(tx => {
+      const toe = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.22), legMat);
+      toe.position.set(lx + tx, -0.12, 0.07); chickenRoot.add(toe);
+    });
+  });
+
+  // Slight angled hero pose
+  chickenRoot.rotation.y = 0.22;
+
+  // Dynamic falling eggs & splatters in farmyard
+  const fallingEggs = [];
+  const farmParticles = [];
+  const decals = [];
+
+  function spawnSplatDecal(x, z) {
+    const g = new THREE.Group();
+    const white = new THREE.Mesh(
+      new THREE.CircleGeometry(0.32 + Math.random()*0.10, 18),
+      new THREE.MeshPhysicalMaterial({ color: 0xfff8dc, transparent: true, opacity: 0.78, roughness: 0.18, clearcoat: 0.9 })
+    );
+    white.rotation.x = -Math.PI / 2; white.position.y = 0.022;
+    white.scale.set(1 + Math.random()*0.3, 0.8 + Math.random()*0.3, 1);
+    g.add(white);
+    const yolk = new THREE.Mesh(
+      new THREE.SphereGeometry(0.115, 16, 12),
+      new THREE.MeshPhysicalMaterial({ color: 0xffa000, roughness: 0.10, clearcoat: 1.0 })
+    );
+    yolk.scale.set(1, 0.42, 1); yolk.position.set((Math.random()-0.5)*0.08, 0.045, (Math.random()-0.5)*0.08);
+    g.add(yolk);
+    g.position.set(x, 0, z);
+    farmScene.add(g);
+    decals.push({ group: g, life: 6.5 });
+    if (decals.length > 10) {
+      const old = decals.shift(); farmScene.remove(old.group);
+    }
+  }
+
+  function spawnFarmBurst(x, y, z, color, count, isFeather=false) {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: isFeather ? 0.8 : 0.3, side: THREE.DoubleSide });
+    const geo = isFeather ? new THREE.PlaneGeometry(0.18, 0.09) : new THREE.DodecahedronGeometry(0.065, 0);
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      const a = Math.random()*Math.PI*2;
+      const spd = isFeather ? 0.8 + Math.random()*1.8 : 1.4 + Math.random()*2.6;
+      farmScene.add(m);
+      farmParticles.push({
+        mesh: m,
+        vx: Math.cos(a)*spd, vy: isFeather ? 1.2 + Math.random()*1.8 : 1.8 + Math.random()*2.8, vz: Math.sin(a)*spd,
+        life: isFeather ? 1.2 + Math.random()*0.6 : 0.75 + Math.random()*0.4,
+        drag: isFeather ? 0.92 : 0.985,
+        grav: isFeather ? 2.4 : 9.8
+      });
+    }
+  }
+
+  // ---------------- SCENE 2: 3D HAMMER CRACKING WORKBENCH ----------------
+  const crackScene = new THREE.Scene();
+  crackScene.background = new THREE.Color(0x2a1f18);
+  crackScene.fog = new THREE.Fog(0x2a1f18, 8, 22);
+  crackScene.environment = envMap;
+
+  const crackCam = new THREE.PerspectiveCamera(40, 1, 0.1, 40);
+  crackCam.position.set(0.25, 2.55, 6.2);
+  crackCam.lookAt(0, 0.35, 0);
+
+  crackScene.add(new THREE.HemisphereLight(0xffe6c2, 0x3b2314, 0.8));
+  const crackSpot = new THREE.SpotLight(0xfff1d6, 2.2, 20, Math.PI / 4, 0.45);
+  crackSpot.position.set(2.5, 6.2, 3.8); crackSpot.castShadow = true;
+  crackScene.add(crackSpot);
+  const rimLight = new THREE.DirectionalLight(0x9bd2ff, 0.65);
+  rimLight.position.set(-4, 3, -3); crackScene.add(rimLight);
+
+  // Wooden stump workbench
+  const stump = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.45, 1.58, 1.5, 28),
+    [new THREE.MeshStandardMaterial({ map: woodTex, color: 0x6b4226, roughness: 0.9 }),
+     new THREE.MeshStandardMaterial({ map: stumpTopTex, roughness: 0.8 }),
+     new THREE.MeshStandardMaterial({ color: 0x3d2616 })]
+  );
+  stump.position.y = 0.0; stump.receiveShadow = true; stump.castShadow = true;
+  crackScene.add(stump);
+
+  // Brass egg cradle ring
+  const cradle = new THREE.Mesh(
+    new THREE.TorusGeometry(0.32, 0.055, 12, 28),
+    new THREE.MeshStandardMaterial({ color: 0xd4a359, metalness: 0.88, roughness: 0.22 })
+  );
+  cradle.rotation.x = Math.PI / 2; cradle.position.y = 0.78; cradle.castShadow = true;
+  crackScene.add(cradle);
+
+  // Crackable Egg display group
+  const crackEggGroup = new THREE.Group();
+  crackEggGroup.position.set(0, 1.24, 0);
+  crackScene.add(crackEggGroup);
+  let crackEggMesh = null;
+
+  // Hammer pivot group for swing animation
+  const hammerPivot = new THREE.Group();
+  hammerPivot.position.set(1.9, 1.15, 0.25);
+  hammerPivot.rotation.z = 0.35;
+  crackScene.add(hammerPivot);
+  let hammerMesh = null;
+  let hammerAnim = null; // { t, type: 'crack'|'bounce', eggType }
+  const crackParticles = [];
+
+  function refreshCrackMeshes() {
+    if (hammerMesh) hammerPivot.remove(hammerMesh);
+    const hDef = HAMMERS.find(x => x.tier === state.selectedHammer) || HAMMERS[0];
+    hammerMesh = buildHammerMesh(hDef);
+    hammerMesh.position.y = -0.35;
+    hammerPivot.add(hammerMesh);
+
+    if (crackEggMesh) crackEggGroup.remove(crackEggMesh);
+    const eType = EGG_TYPES.find(e => e.id === state.selectedIntactId);
+    if (eType && (state.intact[eType.id] || 0) > 0) {
+      crackEggMesh = new THREE.Mesh(sharedEggGeo, eggMaterial(eType));
+      crackEggMesh.scale.setScalar(1.22);
+      crackEggMesh.castShadow = true;
+      crackEggGroup.add(crackEggMesh);
+    } else {
+      crackEggMesh = null;
+    }
+  }
+
+  function spawnCrackBurst(color, count, metallic=false) {
+    const geo = metallic ? new THREE.OctahedronGeometry(0.055, 0) : new THREE.TetrahedronGeometry(0.11, 0);
+    const mat = new THREE.MeshPhysicalMaterial({
+      color, metalness: metallic ? 0.9 : 0.35, roughness: 0.15,
+      emissive: metallic ? 0xffa000 : color, emissiveIntensity: metallic ? 0.9 : 0.25
+    });
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(0, 1.28, 0);
+      const a = Math.random()*Math.PI*2;
+      const spd = 1.6 + Math.random()*3.8;
+      crackScene.add(m);
+      crackParticles.push({
+        mesh: m, vx: Math.cos(a)*spd, vy: 2.0 + Math.random()*3.6, vz: Math.sin(a)*spd,
+        life: 0.65 + Math.random()*0.45
+      });
+    }
+  }
+
+  // ---------------- SCENE 3: 3D SIZZLING CAST-IRON FRYING PAN ----------------
+  const panScene = new THREE.Scene();
+  panScene.background = new THREE.Color(0x3a2a1e);
+  panScene.fog = new THREE.Fog(0x3a2a1e, 9, 24);
+  panScene.environment = envMap;
+
+  const panCam = new THREE.PerspectiveCamera(40, 1, 0.1, 40);
+  panCam.position.set(0.35, 5.2, 4.9);
+  panCam.lookAt(0, -0.55, 0);
+
+  panScene.add(new THREE.HemisphereLight(0xfff1d6, 0x452c1b, 0.82));
+  const kitchenLight = new THREE.DirectionalLight(0xfff2d2, 1.45);
+  kitchenLight.position.set(3.5, 7.5, 4); kitchenLight.castShadow = true;
+  panScene.add(kitchenLight);
+  const burnerGlow = new THREE.PointLight(0x38bdf8, 1.6, 5.0);
+  burnerGlow.position.set(0, 0.25, 0); panScene.add(burnerGlow);
+
+  // Tile backsplash
+  const backsplash = new THREE.Mesh(
+    new THREE.PlaneGeometry(16, 8),
+    new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.42 })
+  );
+  backsplash.position.set(0, 3.0, -3.2); panScene.add(backsplash);
+
+  // Kitchen countertop
+  const counter = new THREE.Mesh(
+    new THREE.BoxGeometry(14, 0.5, 7.2),
+    new THREE.MeshStandardMaterial({ map: woodTex, color: 0x9b663e, roughness: 0.68, envMapIntensity: 0.45 })
+  );
+  counter.position.set(0, -0.35, -0.4); counter.receiveShadow = true;
+  panScene.add(counter);
+
+  // Gas stove grate & blue flame ring
+  const stovePlate = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.55, 1.62, 0.14, 32),
+    new THREE.MeshStandardMaterial({ color: 0x16171a, metalness: 0.72, roughness: 0.45 })
+  );
+  stovePlate.position.y = -0.04; panScene.add(stovePlate);
+  const flameRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1.12, 0.085, 10, 32),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92 })
+  );
+  flameRing.rotation.x = Math.PI / 2; flameRing.position.y = 0.12;
+  panScene.add(flameRing);
+
+  // Heavy Cast-Iron Skillet
+  const ironMat = new THREE.MeshStandardMaterial({ map: castIronTex, color: 0x1b1d20, metalness: 0.48, roughness: 0.62, envMapIntensity: 0.45 });
+  const panGroup = new THREE.Group();
+  panGroup.position.set(-0.25, 0.24, -0.1);
+  panGroup.rotation.y = 1.08;
+  panScene.add(panGroup);
+
+  const panFloor = new THREE.Mesh(new THREE.CylinderGeometry(1.48, 1.38, 0.12, 36), ironMat);
+  panFloor.receiveShadow = true; panFloor.castShadow = true; panGroup.add(panFloor);
+  const panWall = new THREE.Mesh(new THREE.CylinderGeometry(1.66, 1.47, 0.42, 36, 1, true), ironMat);
+  panWall.material = ironMat.clone(); panWall.material.side = THREE.DoubleSide;
+  panWall.position.y = 0.22; panWall.castShadow = true; panGroup.add(panWall);
+  const panRim = new THREE.Mesh(new THREE.TorusGeometry(1.66, 0.06, 10, 36), ironMat);
+  panRim.rotation.x = Math.PI / 2; panRim.position.y = 0.43; panGroup.add(panRim);
+  const panHandle = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 1.72), ironMat);
+  panHandle.position.set(0, 0.34, 2.38); panHandle.rotation.x = -0.1; panHandle.castShadow = true;
+  panGroup.add(panHandle);
+  // Shimmering cooking oil film
+  const oilDisk = new THREE.Mesh(
+    new THREE.CircleGeometry(1.30, 32),
+    new THREE.MeshPhysicalMaterial({ color: 0xd4a438, transparent: true, opacity: 0.18, roughness: 0.05, clearcoat: 1.0 })
+  );
+  oilDisk.rotation.x = -Math.PI / 2; oilDisk.position.y = 0.072; panGroup.add(oilDisk);
+
+  // Cooked egg visual inside pan
+  let cooking = null; // { eggType, progress: 0..1, sizzleTimer }
+  const eggCookGroup = new THREE.Group();
+  eggCookGroup.position.y = 0.09;
+  panGroup.add(eggCookGroup);
+
+  const eggWhiteMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff, transparent: true, opacity: 0.45, roughness: 0.22, clearcoat: 0.9
+  });
+  const eggWhite = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.94, 0.055, 28), eggWhiteMat);
+  eggWhite.scale.set(1.12, 1, 0.92); eggWhite.visible = false; eggCookGroup.add(eggWhite);
+
+  const eggCrispyEdge = new THREE.Mesh(
+    new THREE.TorusGeometry(0.90, 0.055, 8, 28),
+    new THREE.MeshStandardMaterial({ color: 0xc87d28, transparent: true, opacity: 0, roughness: 0.78 })
+  );
+  eggCrispyEdge.rotation.x = Math.PI / 2; eggCrispyEdge.scale.set(1.12, 0.92, 1); eggCrispyEdge.visible = false;
+  eggCookGroup.add(eggCrispyEdge);
+
+  const yolkMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffa726, emissive: 0x000000, emissiveIntensity: 0.28, roughness: 0.06, clearcoat: 1.0, metalness: 0.15
+  });
+  const eggYolk = new THREE.Mesh(new THREE.SphereGeometry(0.32, 24, 18), yolkMat);
+  eggYolk.scale.set(1, 0.56, 1); eggYolk.position.set(0.06, 0.09, -0.04); eggYolk.visible = false;
+  eggCookGroup.add(eggYolk);
+
+  const steamPuffs = [];
+  const steamGeo = new THREE.SphereGeometry(0.16, 10, 8);
+  function spawnSteam() {
+    const m = new THREE.Mesh(steamGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.34 }));
+    m.position.set((Math.random()-0.5)*1.2, 0.42, (Math.random()-0.5)*1.0);
+    panScene.add(m);
+    steamPuffs.push({ mesh: m, life: 1.35, max: 1.35, vx: (Math.random()-0.5)*0.22 });
+  }
+
+  // ---------------- UI HELPERS ----------------
+  let mode = 'farm'; // 'farm' | 'crack' | 'pan'
+  const speechEl = document.getElementById('speech');
+  const toastEl = document.getElementById('toast');
+  const hintEl = document.getElementById('hint-chip');
+  let toastTimer = null, speechTimer = null;
+
+  function showToast(msg, kind='') {
+    toastEl.textContent = msg;
+    toastEl.className = 'toast show' + (kind ? ' ' + kind : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.className = 'toast'; }, 2400);
+  }
+  function showSpeech(text) {
+    speechEl.textContent = text; speechEl.classList.add('show');
+    clearTimeout(speechTimer);
+    speechTimer = setTimeout(() => speechEl.classList.remove('show'), 950);
+  }
+  function addFloater(text, color='#fff', x=window.innerWidth*0.5, y=window.innerHeight*0.42) {
+    const d = document.createElement('div');
+    d.className = 'floater'; d.textContent = text;
+    d.style.color = color; d.style.left = x + 'px'; d.style.top = y + 'px';
+    document.getElementById('floaters').appendChild(d);
+    setTimeout(() => d.remove(), 920);
+  }
+
+  function totalCount(map) { return Object.values(map).reduce((a, b) => a + (b || 0), 0); }
+  function unlockedHammersCount() { return HAMMERS.filter(h => state.laidEggs >= h.reqEggs).length; }
+  function isHammerUnlocked(tier) {
+    const h = HAMMERS.find(x => x.tier === tier);
+    return h && state.laidEggs >= h.reqEggs;
+  }
+
+  function updateHUD() {
+    const intactTotal = totalCount(state.intact);
+    const crackedTotal = totalCount(state.cracked);
+    document.getElementById('hud-laid').textContent = state.laidEggs;
+    document.getElementById('hud-intact').textContent = intactTotal;
+    document.getElementById('hud-score').textContent = state.chefScore;
+    document.getElementById('btn-mute').textContent = state.soundEnabled ? '🔊' : '🔇';
+
+    const bi = document.getElementById('badge-intact');
+    bi.textContent = intactTotal; bi.classList.toggle('show', intactTotal > 0);
+    const bc = document.getElementById('badge-cracked');
+    bc.textContent = crackedTotal; bc.classList.toggle('show', crackedTotal > 0);
+
+    // Next hammer unlock progress
+    const nextH = HAMMERS.find(h => state.laidEggs < h.reqEggs);
+    if (nextH) {
+      document.getElementById('unlock-title').textContent = `🔨 ${nextH.name} Çekiç`;
+      document.getElementById('unlock-count').textContent = `${state.laidEggs} / ${nextH.reqEggs} 🥚`;
+      document.getElementById('unlock-fill').style.width = `${Math.min(100, Math.round((state.laidEggs / nextH.reqEggs) * 100))}%`;
+    } else {
+      document.getElementById('unlock-title').textContent = `👑 Tüm Çekiçler Açık!`;
+      document.getElementById('unlock-count').textContent = `6 / 6`;
+      document.getElementById('unlock-fill').style.width = `100%`;
+    }
+
+    renderCrackPanel();
+    renderPanPanel();
+  }
+
+  function renderCrackPanel() {
+    const tray = document.getElementById('intact-tray');
+    tray.innerHTML = '';
+    const available = EGG_TYPES.filter(e => (state.intact[e.id] || 0) > 0);
+    if (available.length > 0 && !available.some(e => e.id === state.selectedIntactId)) {
+      state.selectedIntactId = available[0].id;
+    }
+    if (available.length === 0) {
+      tray.innerHTML = `<div class="empty-note">Kırılmayan kıymetli yumurta yok — Kümeste tavuğa tıkla!</div>`;
+    } else {
+      available.forEach(e => {
+        const card = document.createElement('button');
+        card.className = 'item-card' + (state.selectedIntactId === e.id ? ' selected' : '');
+        card.innerHTML = `<div class="swatch" style="background:${e.hex}"></div><span>${e.name}</span><span style="color:#6f4e37">×${state.intact[e.id]}</span>`;
+        card.onclick = () => { state.selectedIntactId = e.id; refreshCrackMeshes(); updateHUD(); };
+        tray.appendChild(card);
+      });
+    }
+
+    const hTray = document.getElementById('hammer-tray');
+    hTray.innerHTML = '';
+    HAMMERS.forEach(h => {
+      const unlocked = state.laidEggs >= h.reqEggs;
+      const card = document.createElement('button');
+      card.className = 'item-card' + (state.selectedHammer === h.tier ? ' selected' : '') + (unlocked ? '' : ' locked');
+      card.innerHTML = `<span style="font-size:17px">${unlocked ? '🔨' : '🔒'}</span><span>${h.name}</span><span style="font-size:10px;color:#6f4e37">${unlocked ? 'Sv.'+h.tier : h.reqEggs+' 🥚'}</span>`;
+      card.onclick = () => {
+        if (!unlocked) {
+          showToast(`${h.name} Çekiç için ${h.reqEggs} yumurta yumurtlat!`, 'warn');
+          return;
+        }
+        state.selectedHammer = h.tier;
+        refreshCrackMeshes(); updateHUD(); saveState();
+      };
+      hTray.appendChild(card);
+    });
+
+    const selEgg = EGG_TYPES.find(e => e.id === state.selectedIntactId);
+    const hasEgg = selEgg && (state.intact[selEgg.id] || 0) > 0;
+    const reqH = selEgg ? HAMMERS.find(h => h.tier === selEgg.reqHammer) : null;
+    const selH = HAMMERS.find(h => h.tier === state.selectedHammer) || HAMMERS[0];
+    document.getElementById('crack-req-label').textContent = hasEgg ? `Min: ${reqH.name} (Sv.${reqH.tier})` : 'Yumurta yok';
+    document.getElementById('hammer-desc').textContent = isHammerUnlocked(selH.tier) ? `${selH.name}: ${selH.desc}` : `Kilitli (${selH.reqEggs} 🥚)`;
+
+    const btn = document.getElementById('btn-swing');
+    btn.disabled = !hasEgg || !!hammerAnim;
+    if (!hasEgg) btn.textContent = 'Önce kıymetli yumurta düşür';
+    else if (!isHammerUnlocked(selH.tier)) btn.textContent = `🔒 ${selH.reqEggs} yumurta gerekli`;
+    else btn.textContent = `🔨 ${selH.name} Çekiçle Vur!`;
+  }
+
+  function renderPanPanel() {
+    const tray = document.getElementById('cracked-tray');
+    tray.innerHTML = '';
+    const available = EGG_TYPES.filter(e => (state.cracked[e.id] || 0) > 0);
+    if (available.length > 0 && !available.some(e => e.id === state.selectedCrackedId)) {
+      state.selectedCrackedId = available[0].id;
+    }
+    if (available.length === 0) {
+      tray.innerHTML = `<div class="empty-note">Kırılmış kıymetli yumurta yok — Kırma bölümünde çekiçle kır!</div>`;
+    } else {
+      available.forEach(e => {
+        const card = document.createElement('button');
+        card.className = 'item-card' + (state.selectedCrackedId === e.id ? ' selected' : '');
+        card.innerHTML = `<div class="swatch" style="background:${e.yolk ? '#'+e.yolk.toString(16).padStart(6,'0') : e.hex}"></div><span>${e.name}</span><span style="color:#6f4e37">×${state.cracked[e.id]}</span>`;
+        card.onclick = () => { if (!cooking) { state.selectedCrackedId = e.id; updateHUD(); } };
+        tray.appendChild(card);
+      });
+    }
+
+    const btn = document.getElementById('btn-pan-action');
+    const meterWrap = document.getElementById('cook-meter-wrap');
+    if (cooking) {
+      meterWrap.style.display = 'flex';
+      btn.disabled = false;
+      const p = cooking.progress;
+      if (p >= 0.56 && p <= 0.78) {
+        btn.className = 'action-btn green';
+        btn.textContent = '✨ TAM KIVAMINDA! Servis Et (2×)';
+      } else if (p > 0.78) {
+        btn.className = 'action-btn';
+        btn.textContent = '⚠️ Çabuk Servis Et!';
+      } else {
+        btn.className = 'action-btn';
+        btn.textContent = '🍳 Erken Servis Et';
+      }
+      document.getElementById('pan-status-label').textContent = `Pişiyor: ${cooking.eggType.dish}`;
+    } else {
+      meterWrap.style.display = 'none';
+      btn.className = 'action-btn';
+      const hasCracked = state.selectedCrackedId && (state.cracked[state.selectedCrackedId] || 0) > 0;
+      btn.disabled = !hasCracked;
+      btn.textContent = hasCracked ? `🍳 Tavaya Dök (${EGG_TYPES.find(e=>e.id===state.selectedCrackedId).name})` : 'Tavaya yumurta seç';
+      document.getElementById('pan-status-label').textContent = hasCracked ? 'Hazır!' : 'Önce yumurta kır';
+    }
+  }
+
+  function setMode(next) {
+    mode = next;
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === next));
+    document.getElementById('panel-crack').classList.toggle('active', next === 'crack');
+    document.getElementById('panel-pan').classList.toggle('active', next === 'pan');
+    hintEl.style.display = next === 'farm' ? 'block' : 'none';
+    if (next === 'crack') refreshCrackMeshes();
+    updateHUD();
+  }
+  document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+  // ---------------- GAMEPLAY ACTIONS ----------------
+  let chickenSquash = 1, chickenSquashV = 0, wingFlap = 0, beakOpen = 0, shakeAmt = 0;
+
+  function pickPreciousType() {
+    // Gradually unlock rarer weights slightly as laidEggs grows
+    const bonus = Math.min(1.8, state.laidEggs / 120);
+    const pool = EGG_TYPES.map(e => ({
+      e,
+      w: e.tier === 1 ? e.weight : e.weight * (0.75 + bonus * (e.tier * 0.25))
+    }));
+    const sum = pool.reduce((a, b) => a + b.w, 0);
+    let r = Math.random() * sum;
+    for (const p of pool) { r -= p.w; if (r <= 0) return p.e; }
+    return EGG_TYPES[0];
+  }
+
+  function tapChicken() {
+    const prevUnlocked = unlockedHammersCount();
+    state.laidEggs += 1;
+    const nowUnlocked = unlockedHammersCount();
+
+    playAudio('cluck');
+    haptic(false);
+    chickenSquash = 0.78; chickenSquashV = 3.6; wingFlap = 1.1; beakOpen = 1.0;
+    showSpeech(CLUCK_TEXTS[Math.floor(Math.random()*CLUCK_TEXTS.length)]);
+    spawnFarmBurst(0, 2.1, 0.2, 0xfff5e1, 5, true);
+
+    // Guarantee first intact precious egg is Porselen (tier 1) on egg #3 so player can crack & fry right away!
+    const isFirstPrecious = state.laidEggs === 3 && totalCount(state.intact) === 0;
+    const isPrecious = isFirstPrecious || Math.random() < 0.36;
+    const eggType = isFirstPrecious ? EGG_TYPES[0] : (isPrecious ? pickPreciousType() : null);
+    const mat = eggType
+      ? eggMaterial(eggType)
+      : new THREE.MeshPhysicalMaterial({ color: 0xfbf4e4, roughness: 0.28, clearcoat: 0.5 });
+
+    const mesh = new THREE.Mesh(sharedEggGeo, mat);
+    mesh.scale.setScalar(eggType ? 0.88 : 0.72);
+    mesh.position.set((Math.random()-0.5)*0.22, 1.52, -0.15 + Math.random()*0.25);
+    mesh.castShadow = true;
+    farmScene.add(mesh);
+
+    fallingEggs.push({
+      mesh, eggType,
+      vx: (Math.random()-0.5)*1.4, vy: -0.4, vz: 0.55 + Math.random()*0.7,
+      vrx: (Math.random()-0.5)*7, vrz: (Math.random()-0.5)*7,
+      bounces: 0, settled: false, settleLife: 1.15
+    });
+
+    if (nowUnlocked > prevUnlocked) {
+      const h = HAMMERS[nowUnlocked - 1];
+      state.selectedHammer = h.tier;
+      playAudio('hammer_unlock');
+      haptic(true);
+      showToast(`🎉 YENİ ÇEKİÇ AÇILDI: ${h.name} Çekiç!`, 'good');
+      addFloater(`🔨 ${h.name} Çekiç Açıldı!`, '#fde047', window.innerWidth*0.5, window.innerHeight*0.30);
+    }
+
+    updateHUD(); saveState();
+  }
+
+  function swingHammer() {
+    if (hammerAnim) return;
+    const selEgg = EGG_TYPES.find(e => e.id === state.selectedIntactId);
+    if (!selEgg || (state.intact[selEgg.id] || 0) <= 0) return;
+    const h = HAMMERS.find(x => x.tier === state.selectedHammer) || HAMMERS[0];
+    if (!isHammerUnlocked(h.tier)) {
+      showToast(`${h.name} Çekiç henüz kilitli! (${h.reqEggs} 🥚 gerekli)`, 'warn');
+      return;
+    }
+    const canBreak = h.tier >= selEgg.reqHammer;
+    hammerAnim = { t: 0, hitDone: false, canBreak, eggType: selEgg, hammer: h };
+    updateHUD();
+  }
+  document.getElementById('btn-swing').addEventListener('click', swingHammer);
+
+  function startOrServePan() {
+    if (!cooking) {
+      const e = EGG_TYPES.find(x => x.id === state.selectedCrackedId);
+      if (!e || (state.cracked[e.id] || 0) <= 0) return;
+      state.cracked[e.id] -= 1;
+      cooking = { eggType: e, progress: 0, sizzleTimer: 0 };
+      eggWhite.visible = true; eggYolk.visible = true; eggCrispyEdge.visible = true;
+      yolkMat.color.setHex(e.yolk);
+      yolkMat.emissive.setHex(e.emissive);
+      playAudio('pan_sizzle');
+      haptic(false);
+      updateHUD(); saveState();
+    } else {
+      const p = cooking.progress;
+      const e = cooking.eggType;
+      let mult = 1, label = 'Fena değil!';
+      if (p >= 0.56 && p <= 0.78) { mult = 2; label = '★★★ TAM KIVAMINDA!'; }
+      else if (p > 0.78) { mult = 0.7; label = 'Biraz fazla pişti!'; }
+      else { mult = 0.6; label = 'Biraz çiğ kaldı!'; }
+      const pts = Math.round(e.points * mult);
+      state.chefScore += pts;
+      state.cooked[e.id] = (state.cooked[e.id] || 0) + 1;
+      cooking = null;
+      eggWhite.visible = false; eggYolk.visible = false; eggCrispyEdge.visible = false;
+      playAudio('dish_serve');
+      haptic(true);
+      showToast(`🍽️ ${e.dish}: ${label} +${pts}⭐`, mult >= 2 ? 'good' : '');
+      addFloater(`+${pts} ⭐`, '#fde047', window.innerWidth*0.5, window.innerHeight*0.36);
+      updateHUD(); saveState();
+    }
+  }
+  document.getElementById('btn-pan-action').addEventListener('click', startOrServePan);
+
+  // Canvas pointer interaction (tap chicken in farm, egg in crack, pan in kitchen)
+  canvas.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    if (mode === 'farm') tapChicken();
+    else if (mode === 'crack') swingHammer();
+    else if (mode === 'pan' && cooking) startOrServePan();
+  });
+
+  // Top buttons
+  document.getElementById('btn-mute').addEventListener('click', () => {
+    state.soundEnabled = !state.soundEnabled;
+    if (window.AndroidBridge && window.AndroidBridge.setSoundEnabled) {
+      window.AndroidBridge.setSoundEnabled(state.soundEnabled);
+    }
+    updateHUD(); saveState();
+  });
+
+  const modal = document.getElementById('collection-modal');
+  document.getElementById('btn-collection').addEventListener('click', () => {
+    let html = `<div style="font-weight:900;font-size:13px;margin-bottom:6px">🥚 Kıymetli Yumurtalar & Tarifler</div>`;
+    EGG_TYPES.forEach(e => {
+      const req = HAMMERS.find(h => h.tier === e.reqHammer);
+      const ck = state.cooked[e.id] || 0;
+      html += `<div class="recipe-row">
+        <div class="swatch" style="background:${e.hex};flex:0 0 auto"></div>
+        <div style="flex:1">
+          <div style="font-weight:900">${e.name} Yumurta → ${e.dish}</div>
+          <div style="font-size:11px;color:#6f4e37">Gereken: ${req.name} Çekiç (${req.reqEggs} 🥚) • Puan: ${e.points}⭐</div>
+        </div>
+        <div style="font-weight:900;color:${ck>0?'#15803d':'#9ca3af'}">${ck>0?'🍳×'+ck:'—'}</div>
+      </div>`;
+    });
+    html += `<div style="font-weight:900;font-size:13px;margin:10px 0 6px">📊 Özet</div>
+      <div class="recipe-row" style="justify-content:space-around;text-align:center">
+        <div><b>${state.laidEggs}</b><br><span style="font-size:10px">Yumurtlanan</span></div>
+        <div><b>${state.brokenEggs}</b><br><span style="font-size:10px">Kırılan</span></div>
+        <div><b>${state.chefScore}</b><br><span style="font-size:10px">Şef Puanı</span></div>
+      </div>`;
+    document.getElementById('modal-content').innerHTML = html;
+    modal.classList.add('open');
+  });
+  document.getElementById('btn-close-modal').addEventListener('click', () => modal.classList.remove('open'));
+  modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open'); });
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    state = defaultState(); cooking = null;
+    eggWhite.visible = eggYolk.visible = eggCrispyEdge.visible = false;
+    modal.classList.remove('open');
+    saveState(); refreshCrackMeshes(); updateHUD();
+    showToast('Oyun sıfırlandı');
+  });
+
+  // ---------------- RESIZE ----------------
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    const asp = w / Math.max(1, h);
+    [farmCam, crackCam, panCam].forEach(c => { c.aspect = asp; c.updateProjectionMatrix(); });
+  }
+  window.addEventListener('resize', resize);
+  resize();
+  updateHUD();
+  refreshCrackMeshes();
+
+  // ---------------- MAIN 60FPS ANIMATION LOOP ----------------
+  let lastT = performance.now();
+  let tSec = 0;
+
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now - lastT) / 1000);
+    lastT = now; tSec += dt;
+
+    // Gentle cloud drift
+    clouds.forEach((c, i) => {
+      c.position.x += dt * (0.28 + i * 0.06);
+      if (c.position.x > 16) c.position.x = -16;
+    });
+
+    // Chicken animation physics
+    chickenSquashV += (1 - chickenSquash) * 145 * dt;
+    chickenSquashV *= Math.pow(0.012, dt);
+    chickenSquash += chickenSquashV * dt;
+    wingFlap *= Math.pow(0.008, dt);
+    beakOpen = Math.max(0, beakOpen - dt * 5.2);
+    shakeAmt = Math.max(0, shakeAmt - dt * 3.8);
+
+    const idleBreath = Math.sin(tSec * 2.8) * 0.025;
+    chickenRoot.scale.set(
+      1 + (1 - chickenSquash) * 0.55,
+      Math.max(0.75, chickenSquash) + idleBreath,
+      1 + (1 - chickenSquash) * 0.35
+    );
+    headGroup.rotation.x = Math.sin(tSec * 2.1) * 0.045 - beakOpen * 0.14;
+    lowerBeakPivot.rotation.x = beakOpen * 0.72;
+    wingPivots.forEach(w => {
+      w.pivot.rotation.z = w.side * (0.12 + wingFlap * 0.95 + Math.sin(tSec*3.2)*0.03);
+    });
+    const blinking = (tSec % 3.6) > 3.46;
+    eyeMeshes.forEach(e => { e.scale.y = blinking ? 0.15 : 1.0; });
+
+    // Update falling eggs
+    for (let i = fallingEggs.length - 1; i >= 0; i--) {
+      const f = fallingEggs[i];
+      if (!f.settled) {
+        f.vy -= 9.8 * dt;
+        f.mesh.position.x += f.vx * dt;
+        f.mesh.position.y += f.vy * dt;
+        f.mesh.position.z += f.vz * dt;
+        f.mesh.rotation.x += f.vrx * dt;
+        f.mesh.rotation.z += f.vrz * dt;
+
+        const minY = f.eggType ? 0.34 : 0.28;
+        if (f.mesh.position.y <= minY) {
+          f.mesh.position.y = minY;
+          if (!f.eggType) {
+            // Fragile egg shatters on the ground!
+            state.brokenEggs += 1;
+            playAudio('egg_splat');
+            spawnSplatDecal(f.mesh.position.x, f.mesh.position.z);
+            spawnFarmBurst(f.mesh.position.x, 0.25, f.mesh.position.z, 0xfcf6e8, 8, false);
+            farmScene.remove(f.mesh);
+            fallingEggs.splice(i, 1);
+            updateHUD(); saveState();
+            continue;
+          } else {
+            // Unbreakable Precious Egg bounces with metallic clink!
+            f.bounces += 1;
+            if (f.bounces === 1) {
+              playAudio('precious_clink');
+              haptic(true);
+              spawnFarmBurst(f.mesh.position.x, 0.32, f.mesh.position.z, f.eggType.color, 10, false);
+              state.intact[f.eggType.id] = (state.intact[f.eggType.id] || 0) + 1;
+              if (!state.selectedIntactId || (state.intact[state.selectedIntactId] || 0) === 0) {
+                state.selectedIntactId = f.eggType.id;
+              }
+              showToast(`💎 Kırılmadı! ${f.eggType.name} Yumurta kazandın!`, 'good');
+              addFloater(`💎 ${f.eggType.name}!`, f.eggType.hex, window.innerWidth*0.5, window.innerHeight*0.56);
+              updateHUD(); saveState();
+            }
+            if (f.bounces >= 2 || Math.abs(f.vy) < 1.2) {
+              f.settled = true; f.vy = 0; f.vx = 0; f.vz = 0;
+            } else {
+              f.vy = Math.abs(f.vy) * 0.48;
+              f.vx *= 0.65; f.vz *= 0.65;
+            }
+          }
+        }
+      } else {
+        f.settleLife -= dt;
+        f.mesh.rotation.y += dt * 2.2;
+        if (f.settleLife < 0.45) {
+          const s = Math.max(0.01, f.settleLife / 0.45) * 0.88;
+          f.mesh.scale.setScalar(s);
+        }
+        if (f.settleLife <= 0) {
+          farmScene.remove(f.mesh);
+          fallingEggs.splice(i, 1);
+        }
+      }
+    }
+
+    // Update farm particles & decals
+    for (let i = farmParticles.length - 1; i >= 0; i--) {
+      const p = farmParticles[i];
+      p.life -= dt;
+      if (p.life <= 0) { farmScene.remove(p.mesh); farmParticles.splice(i, 1); continue; }
+      p.vy -= p.grav * dt; p.vx *= p.drag; p.vz *= p.drag;
+      p.mesh.position.x += p.vx * dt; p.mesh.position.y = Math.max(0.04, p.mesh.position.y + p.vy * dt); p.mesh.position.z += p.vz * dt;
+      p.mesh.rotation.x += dt * 5; p.mesh.rotation.y += dt * 4;
+      p.mesh.scale.setScalar(Math.min(1, p.life * 1.4));
+    }
+    for (let i = decals.length - 1; i >= 0; i--) {
+      decals[i].life -= dt;
+      if (decals[i].life <= 0) { farmScene.remove(decals[i].group); decals.splice(i, 1); }
+    }
+
+    // Crack workbench animation
+    if (crackEggMesh) {
+      crackEggMesh.rotation.y += dt * 0.7;
+      crackEggGroup.position.y = 1.24 + Math.sin(tSec * 2.4) * 0.025;
+    }
+    if (hammerAnim) {
+      hammerAnim.t += dt;
+      const t = hammerAnim.t;
+      if (t < 0.16) {
+        hammerPivot.rotation.z = 0.35 - (t / 0.16) * 0.85; // wind back
+      } else if (t < 0.28) {
+        const k = (t - 0.16) / 0.12;
+        hammerPivot.rotation.z = -0.50 + k * 1.92; // slam down!
+      } else if (!hammerAnim.hitDone) {
+        hammerAnim.hitDone = true;
+        shakeAmt = hammerAnim.canBreak ? 0.18 : 0.12;
+        haptic(true);
+        if (hammerAnim.canBreak) {
+          const e = hammerAnim.eggType;
+          state.intact[e.id] = Math.max(0, (state.intact[e.id] || 0) - 1);
+          state.cracked[e.id] = (state.cracked[e.id] || 0) + 1;
+          state.selectedCrackedId = e.id;
+          playAudio('hammer_crack');
+          spawnCrackBurst(e.color, 20, false);
+          spawnCrackBurst(e.yolk, 8, true);
+          showToast(`💥 ${e.name} kırıldı! Tavada pişirmeye hazır!`, 'good');
+          addFloater(`🍳 ${e.name} Hazır!`, '#86efac', window.innerWidth*0.5, window.innerHeight*0.36);
+          refreshCrackMeshes(); updateHUD(); saveState();
+        } else {
+          const req = HAMMERS.find(x => x.tier === hammerAnim.eggType.reqHammer);
+          playAudio('hammer_bounce');
+          spawnCrackBurst(0xffb703, 14, true);
+          showToast(`🛡️ Çok sert! ${req.name} Çekiç gerekli (${req.reqEggs} 🥚)`, 'warn');
+        }
+      } else if (t < 0.56) {
+        const k = (t - 0.28) / 0.28;
+        hammerPivot.rotation.z = hammerAnim.canBreak ? 1.42 - k * 1.07 : 1.42 - Math.sin(k*Math.PI)*1.55 - k*0.3;
+      } else {
+        hammerPivot.rotation.z = 0.35;
+        hammerAnim = null;
+        updateHUD();
+      }
+    }
+    for (let i = crackParticles.length - 1; i >= 0; i--) {
+      const p = crackParticles[i];
+      p.life -= dt;
+      if (p.life <= 0) { crackScene.remove(p.mesh); crackParticles.splice(i, 1); continue; }
+      p.vy -= 9.8 * dt;
+      p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
+      p.mesh.rotation.x += dt * 9; p.mesh.rotation.z += dt * 7;
+      p.mesh.scale.setScalar(Math.max(0.01, p.life));
+    }
+
+    // Frying pan cooking simulation
+    flameRing.material.opacity = 0.72 + Math.sin(tSec * 22) * 0.16;
+    burnerGlow.intensity = 1.2 + Math.sin(tSec * 19) * 0.28;
+    if (cooking) {
+      cooking.progress = Math.min(1, cooking.progress + dt * 0.115);
+      cooking.sizzleTimer -= dt;
+      if (cooking.sizzleTimer <= 0) {
+        cooking.sizzleTimer = 0.22;
+        spawnSteam();
+        if (Math.random() < 0.42) playAudio('pan_sizzle');
+      }
+      const p = cooking.progress;
+      // White spreads & turns opaque
+      eggWhiteMat.opacity = Math.min(0.98, 0.38 + p * 1.05);
+      const sp = 0.85 + Math.min(0.28, p * 0.55);
+      eggWhite.scale.set(sp * 1.12, 1, sp * 0.92);
+      eggCrispyEdge.scale.set(sp * 1.12, sp * 0.92, 1);
+      // Crispy golden edge -> dark burnt edge if left too long
+      if (p < 0.45) eggCrispyEdge.material.opacity = 0;
+      else if (p <= 0.78) {
+        eggCrispyEdge.material.opacity = Math.min(0.9, (p - 0.45) / 0.22);
+        eggCrispyEdge.material.color.setHex(0xc87d28);
+      } else {
+        eggCrispyEdge.material.opacity = 0.95;
+        eggCrispyEdge.material.color.setHex(0x2b1608);
+      }
+      // Gentle sizzle wiggle
+      eggCookGroup.position.x = Math.sin(tSec * 36) * 0.008;
+      eggCookGroup.position.z = Math.cos(tSec * 29) * 0.008;
+      eggYolk.position.y = 0.09 + Math.sin(tSec * 12) * 0.006;
+
+      document.getElementById('cook-needle').style.left = `${Math.round(p * 100)}%`;
+      const st = document.getElementById('cook-stage-text');
+      if (p < 0.42) st.textContent = 'Çiğ, ısınıyor...';
+      else if (p < 0.56) st.textContent = 'Az kaldı...';
+      else if (p <= 0.78) st.textContent = '✨ Tam Kıvamında!';
+      else st.textContent = '⚠️ Yanıyor!';
+      renderPanPanel();
+    }
+    for (let i = steamPuffs.length - 1; i >= 0; i--) {
+      const s = steamPuffs[i];
+      s.life -= dt;
+      if (s.life <= 0) { panScene.remove(s.mesh); steamPuffs.splice(i, 1); continue; }
+      s.mesh.position.y += dt * 1.25;
+      s.mesh.position.x += s.vx * dt;
+      const k = 1 - s.life / s.max;
+      s.mesh.scale.setScalar(0.8 + k * 2.2);
+      s.mesh.material.opacity = (1 - k) * 0.34;
+    }
+
+    // Active scene render with micro camera shake on hammer impact
+    const sx = (Math.random() - 0.5) * shakeAmt;
+    const sy = (Math.random() - 0.5) * shakeAmt;
+    if (mode === 'farm') {
+      farmCam.position.x = Math.sin(tSec * 0.32) * 0.45 + sx * 0.5;
+      farmCam.position.y = 2.85 + sy * 0.5;
+      farmCam.lookAt(0, 1.05, 0);
+      renderer.render(farmScene, farmCam);
+    } else if (mode === 'crack') {
+      crackCam.position.x = 0.25 + sx;
+      crackCam.position.y = 2.55 + sy;
+      crackCam.lookAt(0, 0.35, 0);
+      renderer.render(crackScene, crackCam);
+    } else {
+      panCam.position.x = 0.35 + Math.sin(tSec * 0.4) * 0.32;
+      panCam.lookAt(0, -0.55, 0);
+      renderer.render(panScene, panCam);
+    }
+  }
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
